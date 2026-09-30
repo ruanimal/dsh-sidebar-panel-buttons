@@ -1,0 +1,14 @@
+# dsh-sidebar-panel-buttons bundle layer.
+#
+# One plugin row: the package's host half is a no-op (the plugin is
+# browser-only); mounting the row is what lets @deepseek-ai/dsh-client-modules
+# find the package's `dsh.client` declaration and serve lib/client.js as the
+# sidebar layout bundle.
+#
+# `name` must be the FULL package specifier as installed in the profile's
+# node_modules — pnpm links packages by their true name, so a bare
+# `sidebar-panel-buttons` here would fail to resolve (ERR_MODULE_NOT_FOUND)
+# and crash the app on boot.
+- insert:
+    - id: sidebar-panel-buttons
+      name: dsh-sidebar-panel-buttons

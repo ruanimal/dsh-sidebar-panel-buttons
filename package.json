@@ -1,0 +1,62 @@
+{
+  "name": "dsh-sidebar-panel-buttons",
+  "version": "0.1.0",
+  "description": "把 dsh Web 侧边栏的全局面板菜单（插件 / 扩展管理 / 定时任务 / IM …）收起为一排横向图标按钮，并提供底部开关切回原列表。Collapse the DSH sidebar panel menu into a horizontal row of compact icon buttons.",
+  "type": "module",
+  "main": "./lib/index.js",
+  "exports": {
+    ".": {
+      "default": "./lib/index.js"
+    },
+    "./client": {
+      "default": "./lib/client.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "dsh": {
+    "manifestVersion": 1,
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web"
+    },
+    "compatibility": {
+      "dsh": "^0.2.0-rc.1",
+      "dshReleases": {
+        "0.2.0-rc.1": "compatible"
+      }
+    }
+  },
+  "files": [
+    "lib",
+    "test",
+    "cordis.patch.yml",
+    "README.md"
+  ],
+  "scripts": {
+    "test": "node test/smoke.mjs",
+    "check": "node --check lib/index.js && node --check lib/client.js && node test/manifest.mjs",
+    "test:dom": "node test/dom.mjs"
+  },
+  "engines": {
+    "node": ">=22",
+    "dsh": "^0.2.0-rc.1"
+  },
+  "peerDependencies": {
+    "react": "^18.2.0"
+  },
+  "peerDependenciesMeta": {
+    "react": {
+      "optional": true
+    }
+  },
+  "keywords": [
+    "deepseek-harness",
+    "dsh",
+    "dsh-plugin",
+    "sidebar",
+    "layout"
+  ],
+  "license": "MIT"
+}
