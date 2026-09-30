@@ -114,7 +114,9 @@ document.body.innerHTML = `
     </nav>
     <div class="hHd-Xa_regionArea">工作区</div>
   </div>
-  <div id="settings-host"></div>
+  <div id="settings-host">
+    <div class="shellSection"><div data-slot="settings.general.item"></div></div>
+  </div>
 </div>`;
 const nav = document.querySelector("nav.hHd-Xa_panelList");
 check("shell markup built (4 rows)", nav.querySelectorAll(":scope > button").length === 4);
@@ -233,8 +235,7 @@ injections[0].callback({
 		register: (namespace, dictionary) => {
 			dictionaries.set(namespace, dictionary);
 			return () => dictionaries.delete(namespace);
-		},
-		bind: (namespace) => (key) => dictionaries.get(namespace)?.zh[key] ?? key
+		}
 	},
 	slots: {
 		inject: (key, callback) => slotInjections.push({ key, callback }),
@@ -244,27 +245,26 @@ injections[0].callback({
 		}
 	}
 });
-check("section registered into settings.section", slotInjections.length === 1 && slotInjections[0].key === "settings.section");
+check("row registered into the shell's General list", slotInjections.length === 1 && slotInjections[0].key === "settings.general.item");
 slotInjections[0].callback();
-check("one section component registered", registrations.length === 1);
-const sectionOptions = registrations[0].options;
-const sectionHost = document.querySelector("#settings-host");
-const sectionRoot = renderTree(registrations[0].component({ t: (key) => dictionaries.get(sectionOptions.locale).zh[key] }), sectionHost);
-const sectionComputed = window.getComputedStyle(sectionRoot);
-const row = sectionHost.querySelector(".dshpb-row");
-const rowText = sectionHost.querySelector(".dshpb-rowText");
+check("one row component registered", registrations.length === 1);
+const rowOptions = registrations[0].options;
+// The shell's own host markup: a section wrapper holding the list slot's anchor,
+// which is `display: contents`, so the entry's root becomes the row itself.
+const slotHost = document.querySelector('[data-slot="settings.general.item"]');
+const row = renderTree(registrations[0].component({ t: (key) => dictionaries.get(rowOptions.locale).zh[key] }), slotHost);
+const rowText = slotHost.querySelector(".dshpb-rowText");
 const rowComputed = window.getComputedStyle(row);
-const control = sectionHost.querySelector('[role="tablist"]');
-console.log(`      section: display=${sectionComputed.display} flex-direction=${sectionComputed.flexDirection} max-width=${sectionComputed.maxWidth}`);
-console.log(`      row: display=${rowComputed.display} justify-content=${rowComputed.justifyContent} border-bottom=${rowComputed.borderBottomWidth}`);
-check("the section is a real heading + intro + row", sectionHost.querySelector("h2")?.textContent === "侧边栏菜单" && sectionHost.querySelector(".dshpb-intro") !== null && row !== null);
-check("the section uses the shell's column layout", sectionComputed.display === "flex" && sectionComputed.flexDirection === "column");
+const control = slotHost.querySelector('[role="tablist"]');
+console.log(`      row: display=${rowComputed.display} justify-content=${rowComputed.justifyContent} padding=${rowComputed.padding}`);
+check("the row is the entry root, inside the shell's list host", row.parentElement === slotHost);
 check("the row is label left / control right", rowComputed.display === "flex" && rowComputed.justifyContent === "space-between");
+check("the row keeps the shell's rhythm", rowComputed.paddingTop === "16px" && rowComputed.paddingBottom === "16px");
 check("the row text block can shrink", window.getComputedStyle(rowText).flexGrow === "1");
 // happy-dom cannot resolve `var()` inside a border shorthand, so the hairline is
 // asserted as a declaration; the two type sizes below are computable.
 check("the row closes with a hairline", /\.dshpb-row\{[^}]*border-bottom:0\.5pxsolidvar\(--dsw-alias-border-l2\)/.test(compactCss));
-check("row title and hint use the shell's type scale", window.getComputedStyle(sectionHost.querySelector(".dshpb-rowTitle")).fontSize === "14px" && window.getComputedStyle(sectionHost.querySelector(".dshpb-rowHint")).fontSize === "12px");
+check("row title and hint use the shell's type scale", window.getComputedStyle(slotHost.querySelector(".dshpb-rowTitle")).fontSize === "14px" && window.getComputedStyle(slotHost.querySelector(".dshpb-rowHint")).fontSize === "12px");
 check("the control renders both layouts", [...control.querySelectorAll('[role="tab"]')].map((tab) => tab.textContent).join(" / ") === "按钮行 / 列表");
 check("the button row is the selected option", control.querySelector('[aria-selected="true"]').textContent === "按钮行");
 check("the control is named for assistive tech", control.getAttribute("aria-label") === "面板菜单布局");

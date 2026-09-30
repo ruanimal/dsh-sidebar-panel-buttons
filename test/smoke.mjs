@@ -391,15 +391,14 @@ check("a second cell marks the labelled phase even with an empty label", html.ge
 check("an empty label cell is never tagged (nothing glyph-like is hidden)", late.title.getAttribute(LABEL_ATTR) === null);
 
 // ── the Settings section ──────────────────────────────────────────────────
-check("the Settings section wants the slots and locale seats", injections.length === 1 && injections[0].services.join(",") === "slots,locale");
+check("the General row wants the slots and locale seats", injections.length === 1 && injections[0].services.join(",") === "slots,locale");
 const childCtx = {
 	effect: ctx.effect,
 	locale: {
 		register: (namespace, dictionary) => {
 			dictionaries.set(namespace, dictionary);
 			return () => dictionaries.delete(namespace);
-		},
-		bind: (namespace) => (key) => dictionaries.get(namespace)?.zh[key] ?? key
+		}
 	},
 	slots: {
 		inject: (key, callback) => slotInjections.push({ key, callback }),
@@ -411,23 +410,21 @@ const childCtx = {
 };
 injections[0].callback(childCtx);
 check("dictionaries registered for zh and en", dictionaries.get("sidebar-panel-buttons")?.zh && dictionaries.get("sidebar-panel-buttons")?.en);
-check("the section is injected into settings.section", slotInjections.length === 1 && slotInjections[0].key === "settings.section");
+check("the row is injected into the shell's General list", slotInjections.length === 1 && slotInjections[0].key === "settings.general.item");
 slotInjections[0].callback();
-check("exactly one settings section registered", registrations.length === 1);
+check("exactly one settings row registered", registrations.length === 1);
 const options = registrations[0].options;
 const component = registrations[0].component;
 const t = (key) => dictionaries.get(options.locale).zh[key];
-check("section owns its locale seat and a stable id", options.locale === "sidebar-panel-buttons" && options.name === "settings.section" && options.id === "dsh-sidebar-panel-buttons");
-check("section is ordered into the nav", typeof options.order === "number");
-check("nav label is a localized thunk", typeof options.label === "function" && options.label() === "侧边栏菜单");
+check("the row owns a locale seat and a stable id", options.locale === "sidebar-panel-buttons" && options.name === "settings.general.item" && options.id === "dsh-sidebar-panel-buttons");
+check("the row is ordered into the General list", typeof options.order === "number");
+check("the row contributes no page of its own", options.label === undefined && options.children === undefined);
 
 let tree = component({ t });
-const [heading, intro, row] = tree.props.children;
-const [rowText, control] = row.props.children;
-check("section renders the shell's shape (heading + intro + row)", tree.props.className === "dshpb-section" && heading.type === "h2" && intro.type === "p" && row.type === "div");
-check("heading and intro carry the section copy", heading.props.children === "侧边栏菜单" && intro.props.children === t("intro"));
-check("the row is label block left, control right", rowText.type === "div" && rowText.props.children[0].props.children === "面板菜单布局" && rowText.props.children[1].props.children === t("layoutHint"));
-check("the control is the shell's SegmentedControl", control.type === primitivesStub.SegmentedControl);
+const [rowText, control] = tree.props.children;
+check("the row is one element with the shell's row class", tree.type === "div" && tree.props.className === "dshpb-row");
+check("the row is label block left, control right", rowText.type === "div" && rowText.props.className === "dshpb-rowText" && control.type === primitivesStub.SegmentedControl);
+check("the label block carries title and description", rowText.props.children[0].props.children === "侧边栏面板菜单" && rowText.props.children[1].props.children === t("description"));
 check("the control offers both layouts", control.props.options.map((option) => option.value).join(",") === "row,list" && control.props.options[0].label === "按钮行");
 check("the control reflects the stored layout", control.props.value === "row");
 check("the control is labelled for assistive tech", control.props.label === "面板菜单布局" && typeof control.props.id === "string" && control.props.id !== "");
@@ -436,18 +433,18 @@ control.props.onChange("list");
 check("choosing list flips the layout gate", html.getAttribute(MODE_ATTR) === "list");
 check("choosing list persists the choice", localStorageData.get(STORAGE_KEY) === "list");
 tree = component({ t });
-check("re-rendering shows the stored choice", tree.props.children[2].props.children[1].props.value === "list");
-tree.props.children[2].props.children[1].props.onChange("row");
+check("re-rendering shows the stored choice", tree.props.children[1].props.value === "list");
+tree.props.children[1].props.onChange("row");
 check("choosing the button row flips back", html.getAttribute(MODE_ATTR) === "row" && localStorageData.get(STORAGE_KEY) === "row");
-check("without a locale seat the section reads the document language", component({}).props.children[0].props.children === "侧边栏菜单");
+check("without a locale seat the row reads the document language", component({}).props.children[0].props.children[0].props.children === "侧边栏面板菜单");
 
 // ── stylesheet and component agree on the class vocabulary ────────────────
 /** Every `dshpb-` class name a rule in the stylesheet declares. */
 const declared = new Set([...documentStub.querySelector(`style[data-plugin-css="${CSS_ID}"]`).textContent.matchAll(/\.(dshpb-[A-Za-z-]+)/g)].map((match) => match[1]));
-/** Every class name the rendered section tree uses. */
+/** Every class name the rendered row tree uses. */
 function collectClasses(node, found = new Set()) {
 	if (node === null || typeof node !== "object") return found;
-	if (node.type === "div" || node.type === "h2" || node.type === "p") {
+	if (["div", "h2", "p"].includes(node.type)) {
 		for (const value of String(node.props.className ?? "").split(/\s+/)) if (value !== "") found.add(value);
 	}
 	const children = node.props?.children;
@@ -457,8 +454,8 @@ function collectClasses(node, found = new Set()) {
 const used = collectClasses(component({ t }));
 const unstyled = [...used].filter((name) => !declared.has(name));
 const orphaned = [...declared].filter((name) => !used.has(name));
-check("every class the section renders has a rule", unstyled.length === 0, JSON.stringify(unstyled));
-check("every section rule has a use", orphaned.length === 0, JSON.stringify(orphaned));
+check("every class the row renders has a rule", unstyled.length === 0, JSON.stringify(unstyled));
+check("every row rule has a use", orphaned.length === 0, JSON.stringify(orphaned));
 
 // ── unload ────────────────────────────────────────────────────────────────
 for (const { disposer } of effects) if (typeof disposer === "function") disposer();
