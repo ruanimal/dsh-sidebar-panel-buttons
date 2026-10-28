@@ -57,14 +57,25 @@ const bundleSource = readFileSync(join(packageDir, "lib", "client.js"), "utf8");
 // ── the shell's own sidebar stylesheet, when a local install has one ──────
 /** Every candidate `@deepseek-ai/dsh-client-ui-sidebar/lib/client.js` we know how to find. */
 function shellCandidates() {
+	const relative = join("node_modules", "@deepseek-ai", "dsh-client-ui-sidebar", "lib", "client.js");
 	const candidates = [];
 	if (process.env.DSH_SIDEBAR_CLIENT) candidates.push(process.env.DSH_SIDEBAR_CLIENT);
 	const profiles = join(homedir(), ".dsh", "profiles");
-	candidates.push(join(profiles, "node_modules", "@deepseek-ai", "dsh-client-ui-sidebar", "lib", "client.js"));
+	candidates.push(join(profiles, relative));
 	try {
 		for (const entry of readdirSync(profiles, { withFileTypes: true })) {
 			if (!entry.isDirectory()) continue;
-			candidates.push(join(profiles, entry.name, "node_modules", "@deepseek-ai", "dsh-client-ui-sidebar", "lib", "client.js"));
+			candidates.push(join(profiles, entry.name, relative));
+		}
+	} catch {}
+	/* A desktop install keeps its own runtime outside the profiles: the `dsh`
+	   directory (or a versioned `dsh-*` one) carries the client packages the
+	   running page is actually served. */
+	const appData = process.platform === "darwin" ? join(homedir(), "Library", "Application Support", "dsh-tauri", "dependencies") : process.platform === "win32" && process.env.APPDATA ? join(process.env.APPDATA, "dsh-tauri", "dependencies") : join(homedir(), ".local", "share", "dsh-tauri", "dependencies");
+	try {
+		for (const entry of readdirSync(appData, { withFileTypes: true })) {
+			if (!entry.isDirectory() || !entry.name.startsWith("dsh")) continue;
+			candidates.push(join(appData, entry.name, relative));
 		}
 	} catch {}
 	return candidates;
@@ -77,8 +88,16 @@ for (const candidate of shellCandidates()) {
 	if (start < 0) continue;
 	const end = source.indexOf('";', start + 13);
 	if (end < 0) continue;
-	shellCss = JSON.parse(source.slice(start + 12, end + 1));
-	break;
+	const css = JSON.parse(source.slice(start + 12, end + 1));
+	/* Several shell generations can be installed side by side (the profile
+	   hoist, the app bundle). This test builds the current markup — the panel
+	   list with the More launcher — so prefer the stylesheet that defines that
+	   launcher, and keep the first candidate only as a fallback. */
+	if (css.includes("moreAnchor")) {
+		shellCss = css;
+		break;
+	}
+	if (shellCss === "") shellCss = css;
 }
 console.log(shellCss === "" ? "note: shell stylesheet not found — cascade check runs without it" : `note: shell stylesheet loaded (${shellCss.length} bytes)`);
 
@@ -111,6 +130,12 @@ document.body.innerHTML = `
         <span class="hHd-Xa_panelGlyph"><div data-slot="sidebar.panellist" style="display: contents"><svg width="16" height="16"><path d="M0 0"/></svg></div></span>
         <span class="hHd-Xa_panelTitle hHd-Xa_wide">${label}</span>
       </button>`).join("")}
+      <span class="hHd-Xa_moreAnchor">
+        <button class="hHd-Xa_panelRow" aria-label="更多" aria-haspopup="menu" aria-expanded="false">
+          <span class="hHd-Xa_panelGlyph" aria-hidden="true"><svg width="16" height="16"><path d="M0 0"/></svg></span>
+          <span class="hHd-Xa_panelTitle hHd-Xa_wide">更多</span>
+        </button>
+      </span>
     </nav>
     <div class="hHd-Xa_regionArea">工作区</div>
   </div>
@@ -119,7 +144,7 @@ document.body.innerHTML = `
   </div>
 </div>`;
 const nav = document.querySelector("nav.hHd-Xa_panelList");
-check("shell markup built (4 rows)", nav.querySelectorAll(":scope > button").length === 4);
+check("shell markup built (4 rows + the More launcher)", nav.querySelectorAll("button.hHd-Xa_panelRow").length === 5);
 
 // ── the module stubs (React is not loaded here) ───────────────────────────
 const jsxStub = {
@@ -217,9 +242,11 @@ const compactCss = pluginCss.replace(/\s+/g, "");
 
 // ── the scan tagged real nodes ────────────────────────────────────────────
 check("nav tagged", nav.hasAttribute("data-dsh-panel-nav"));
-check("rows tagged", nav.querySelectorAll(":scope > button[data-dsh-panel-row]").length === 4);
-check("label cells tagged", nav.querySelectorAll(":scope > button > span[data-dsh-panel-label]").length === 4);
+check("rows tagged", nav.querySelectorAll("button[data-dsh-panel-row]").length === 5);
+check("label cells tagged", nav.querySelectorAll("button[data-dsh-panel-row] > span[data-dsh-panel-label]").length === 5);
 check("glyph cells left alone", nav.querySelectorAll("span.hHd-Xa_panelGlyph[data-dsh-panel-label]").length === 0);
+check("the More launcher's menu wrapper is tagged", nav.querySelector(":scope > span[data-dsh-panel-row-wrap]") !== null);
+check("tooltip edges follow row order", nav.querySelector("button[data-dsh-panel-row]").getAttribute("data-dsh-panel-edge") === "first" && [...nav.querySelectorAll("button[data-dsh-panel-row]")].at(-1).getAttribute("data-dsh-panel-edge") === "last");
 check("expanded phase published", document.documentElement.hasAttribute("data-dsh-panel-wide"));
 check("layout published", document.documentElement.getAttribute("data-dsh-panel-buttons") === "row");
 
@@ -303,16 +330,25 @@ check("every selector matches the real markup it targets", unmatched.length === 
 // ── the sidebar cascade lands ─────────────────────────────────────────────
 const firstRow = nav.querySelector(":scope > button");
 const label = firstRow.querySelector("[data-dsh-panel-label]");
+const moreWrap = nav.querySelector(":scope > span[data-dsh-panel-row-wrap]");
+const moreRow = moreWrap.querySelector("button[data-dsh-panel-row]");
+const moreLabel = moreRow.querySelector("[data-dsh-panel-label]");
 const computedNav = window.getComputedStyle(nav);
 const computedRow = window.getComputedStyle(firstRow);
 const computedLabel = window.getComputedStyle(label);
+const computedMoreWrap = window.getComputedStyle(moreWrap);
+const computedMoreRow = window.getComputedStyle(moreRow);
+const computedMoreLabel = window.getComputedStyle(moreLabel);
 console.log(`      sidebar nav: flex-direction=${computedNav.flexDirection} flex-wrap=${computedNav.flexWrap} gap=${computedNav.gap}`);
 console.log(`      sidebar row: ${computedRow.width} x ${computedRow.height} justify-content=${computedRow.justifyContent} margin=${computedRow.margin}`);
 console.log(`      sidebar label: display=${computedLabel.display}`);
+console.log(`      more wrapper: ${computedMoreWrap.width} x ${computedMoreWrap.height}; row: ${computedMoreRow.width} x ${computedMoreRow.height}; label: display=${computedMoreLabel.display}`);
 check("the menu lays out as a row", computedNav.flexDirection === "row");
 check("the row wraps instead of overflowing a narrow column", computedNav.flexWrap === "wrap");
 check("each entry is a 36px square", computedRow.width === "36px" && computedRow.height === "36px");
 check("the text label is hidden", computedLabel.display === "none");
+check("the More launcher is one 36px square, not a labelled row", computedMoreWrap.width === "36px" && computedMoreWrap.height === "36px" && computedMoreRow.width === "36px" && computedMoreRow.height === "36px");
+check("the More launcher's text label is hidden", computedMoreLabel.display === "none");
 check("the rest of the sidebar is untouched", window.getComputedStyle(document.querySelector(".hHd-Xa_newSession")).display === "flex");
 check("every sidebar rule is gated on the compact mode", pluginCss.split("html[data-dsh-panel-buttons='row'][data-dsh-panel-wide]").length - 1 >= 10);
 

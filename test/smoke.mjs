@@ -16,12 +16,18 @@
  *       span                       ← glyph cell
  *         div[data-slot="sidebar.panellist"]
  *       span                       ← label cell, only while expanded
+ *     span                         ← the menu primitive's anchor wrapper
+ *       button                     ← the panel list's More launcher
+ *         span                     ← glyph cell (no panellist anchor)
+ *         span                     ← label cell, only while expanded
  *
  * What this pins down: the rows and the container get this plugin's tags; the
- * *label* cell (never the glyph cell) is the one tagged as the label; the
- * labelled phase is published on `<html>` and cleared when the shell collapses
- * to the rail; the Settings section flips the layout attribute and persists it;
- * and unload removes every trace it wrote.
+ * *label* cell (never the glyph cell) is the one tagged as the label; a row
+ * wrapped by the menu primitive (the More launcher) is tagged through the
+ * wrapper, and the first/last tooltip edges follow row order rather than the
+ * `nav`'s child order; the labelled phase is published on `<html>` and cleared
+ * when the shell collapses to the rail; the Settings section flips the layout
+ * attribute and persists it; and unload removes every trace it wrote.
  *
  * What it cannot cover: the stylesheet's effect (selectors, tooltips,
  * geometry) — that is browser-side and needs a real sidebar.
@@ -40,7 +46,9 @@ const MODE_ATTR = "data-dsh-panel-buttons";
 const WIDE_ATTR = "data-dsh-panel-wide";
 const NAV_ATTR = "data-dsh-panel-nav";
 const ROW_ATTR = "data-dsh-panel-row";
+const WRAP_ATTR = "data-dsh-panel-row-wrap";
 const LABEL_ATTR = "data-dsh-panel-label";
+const EDGE_ATTR = "data-dsh-panel-edge";
 const STORAGE_KEY = "dsh-sidebar-panel-buttons:layout";
 const CSS_ID = "dsh-sidebar-panel-buttons/sidebar-panel-buttons.css";
 
@@ -299,6 +307,30 @@ function panelRow(label, expanded) {
 	return { button, glyph, title };
 }
 
+/** The panel list's More launcher, wrapped by the menu primitive's anchor span. */
+function panelMore(label, expanded) {
+	const button = el("button");
+	button.setAttribute("class", "hHd-Xa_panelRow");
+	button.setAttribute("aria-label", label);
+	button.setAttribute("aria-haspopup", "menu");
+	button.setAttribute("aria-expanded", "false");
+	const glyph = el("span");
+	glyph.setAttribute("class", "hHd-Xa_panelGlyph");
+	glyph.appendChild(el("svg"));
+	button.appendChild(glyph);
+	let title = null;
+	if (expanded) {
+		title = el("span");
+		title.setAttribute("class", "hHd-Xa_panelTitle hHd-Xa_wide");
+		title.textContent = label;
+		button.appendChild(title);
+	}
+	const wrap = el("span");
+	wrap.setAttribute("class", "hHd-Xa_moreAnchor");
+	wrap.appendChild(button);
+	return { button, glyph, title, wrap };
+}
+
 const sidebarRoot = el("div");
 sidebarRoot.setAttribute("class", "hHd-Xa_root");
 const nav = el("nav");
@@ -310,6 +342,9 @@ const rows = LABELS.map((label) => {
 	nav.appendChild(row.button);
 	return { ...row, label };
 });
+const more = panelMore("更多", true);
+nav.appendChild(more.wrap);
+const allRows = [...rows, { ...more, label: "更多" }];
 sidebarRoot.appendChild(nav);
 body.appendChild(sidebarRoot);
 //#endregion
@@ -360,6 +395,10 @@ settle();
 check("panel list container tagged", nav.getAttribute(NAV_ATTR) === "");
 check("every row tagged", rows.every(({ button }) => button.getAttribute(ROW_ATTR) === ""));
 check("the label cell is tagged, not the glyph cell", rows.every(({ title, glyph }) => title.getAttribute(LABEL_ATTR) === "" && glyph.getAttribute(LABEL_ATTR) === null));
+check("the More launcher is tagged through its menu wrapper", more.wrap.getAttribute(WRAP_ATTR) === "" && more.button.getAttribute(ROW_ATTR) === "");
+check("the More label is tagged like every other row", more.title.getAttribute(LABEL_ATTR) === "");
+check("the More glyph is never mistaken for a label", more.glyph.getAttribute(LABEL_ATTR) === null);
+check("tooltip edges follow row order, not nav child order", rows[0].button.getAttribute(EDGE_ATTR) === "first" && more.button.getAttribute(EDGE_ATTR) === "last" && rows[1].button.getAttribute(EDGE_ATTR) === null);
 check("expanded phase published on <html>", html.getAttribute(WIDE_ATTR) === "");
 check("scan skips non-button children", (() => {
 	const stray = el("div");
@@ -369,13 +408,13 @@ check("scan skips non-button children", (() => {
 })());
 
 // ── collapsing to the rail clears the phase, keeps the tags ───────────────
-for (const row of rows) row.button.removeChild(row.title);
+for (const row of allRows) row.button.removeChild(row.title);
 settle();
 check("collapsed phase clears the gate (rail keeps shipped geometry)", html.getAttribute(WIDE_ATTR) === null);
-check("rows stay tagged across the collapse", rows.every(({ button }) => button.getAttribute(ROW_ATTR) === ""));
+check("rows stay tagged across the collapse", allRows.every(({ button }) => button.getAttribute(ROW_ATTR) === ""));
 
 // ── re-expanding, and a late row (a plugin registering its panel) ─────────
-for (const row of rows) {
+for (const row of allRows) {
 	const title = el("span");
 	title.setAttribute("class", "hHd-Xa_panelTitle hHd-Xa_wide");
 	title.textContent = row.label;
@@ -387,6 +426,7 @@ nav.appendChild(late.button);
 settle();
 check("re-expanded phase is published again", html.getAttribute(WIDE_ATTR) === "");
 check("late rows are tagged too", late.button.getAttribute(ROW_ATTR) === "");
+check("a late row takes the last tooltip edge from the More launcher", late.button.getAttribute(EDGE_ATTR) === "last" && more.button.getAttribute(EDGE_ATTR) === null);
 check("a second cell marks the labelled phase even with an empty label", html.getAttribute(WIDE_ATTR) === "");
 check("an empty label cell is never tagged (nothing glyph-like is hidden)", late.title.getAttribute(LABEL_ATTR) === null);
 
@@ -461,7 +501,7 @@ check("every row rule has a use", orphaned.length === 0, JSON.stringify(orphaned
 for (const { disposer } of effects) if (typeof disposer === "function") disposer();
 check("unload removes the stylesheet", documentStub.querySelector(`style[data-plugin-css="${CSS_ID}"]`) === null);
 check("unload removes the phase gate", html.getAttribute(WIDE_ATTR) === null);
-check("unload removes every tag it wrote", nav.getAttribute(NAV_ATTR) === null && rows.every(({ button, title }) => button.getAttribute(ROW_ATTR) === null && title.getAttribute(LABEL_ATTR) === null));
+check("unload removes every tag it wrote", nav.getAttribute(NAV_ATTR) === null && allRows.every(({ button, title }) => button.getAttribute(ROW_ATTR) === null && button.getAttribute(EDGE_ATTR) === null && title.getAttribute(LABEL_ATTR) === null) && more.wrap.getAttribute(WRAP_ATTR) === null);
 check("unload disconnects the observer", observers[0].disconnected === true);
 //#endregion
 

@@ -28,6 +28,7 @@
 | --- | --- | --- |
 | 该区域 | 4 行「图标 + 文字」，每行 36px 高 | 一行 36×36 图标按钮，横向排列 |
 | 文字 | 常显 | 隐藏，悬停显示同名 tooltip |
+| 「更多」 | 同为「图标 + 文字」 | 与其它按钮一样隐藏文字，只留 36×36 图标 |
 | 侧边栏窄条（rail） | 图标竖排 | 不变（插件在此阶段不写任何规则） |
 | 侧边栏其它部分 | 工作区 / 会话列表 / 底部按钮一律不动，不加任何控件 | 同左 |
 
@@ -99,15 +100,22 @@ document.documentElement.hasAttribute("data-dsh-panel-wide")  // 侧边栏是否
 ## 实现
 
 - 目标区域是 `sidebar.panellist`，由 `@deepseek-ai/dsh-client-ui-sidebar` 渲染：一个 `nav`
-  里每个 slot 入口一个 `<button>`（图标格 + 文字格）。该区域的**几何没有 slot 扩展点**
-  （slot 只喂每行的图标），所以插件走样式表 + DOM 打标：
+  里每个 slot 入口一个 `<button>`（图标格 + 文字格）。新版 shell 还会在末尾追加「更多」
+  （`sidebar.panellist.actions` 的入口）：它同样是一个 panel row，但菜单原语为了定位
+  浮层，会把按钮包进自己的 anchor `<span>`，所以它是 `nav` 的“包装子节点”，不是直接子
+  按钮。该区域的**几何没有 slot 扩展点**（slot 只喂每行的图标），所以插件走样式表 + DOM 打标：
   1. 注入一张 `<style>`，**每一条规则**都由
      `<html data-dsh-panel-buttons="row" data-dsh-panel-wide>` 把关——切到 `list` 或去掉属性，
      侧边栏立刻恢复原样；
   2. 在 DOM 扫描里给容器与行打自己的 `data-dsh-panel-nav` / `data-dsh-panel-row` /
-     `data-dsh-panel-label` 标签，样式表只认这些标签，**不依赖 shell 的任何 hash 类名**。
-- 依赖的“契约”只有稳定项：渲染器在每行里输出的 `data-slot="sidebar.panellist"` 锚点，以及行上
-  原有的 `aria-label`（本地化菜单名）。tooltip 就是 `content: attr(aria-label)`，不需要额外 DOM。
+     `data-dsh-panel-label` 标签，被包装的「更多」按钮连同包装层一起打
+     `data-dsh-panel-row-wrap`；样式表只认这些标签，**不依赖 shell 的任何 hash 类名**。
+- 依赖的“契约”只有稳定项：渲染器在每行里输出的 `data-slot="sidebar.panellist"` 锚点，
+  以及行上原有的 `aria-label`（本地化菜单名）。「更多」没有这个锚点，扫描就把它认作
+  “直接子节点里第一个按钮”，并用行内第一个 `span` 当图标格、其余文字格当标签格。
+  tooltip 就是 `content: attr(aria-label)`，不需要额外 DOM；首/末行的 tooltip 贴边规则
+  由扫描按**行序**打 `data-dsh-panel-edge`（`first` / `last`），因为「更多」在包装层里，
+  `:first-child` / `:last-child` 已经不能代表行序。
 - `data-dsh-panel-wide` 只在“有文字标签”的展开阶段出现，所以窄条 rail 完全走 shell 原样式。
 - 扫描在稳态是 O(行数)：定位到的 `nav` 会缓存，只有离开文档才重新定位；
   `MutationObserver` 负责「插件后注册面板」「侧边栏展开/收起」这些变化。
@@ -123,11 +131,11 @@ document.documentElement.hasAttribute("data-dsh-panel-wide")  // 侧边栏是否
 ## 测试
 
 ```sh
-npm test        # 零依赖：桩 DOM 跑 apply / 扫描 / 通用设置行 / 卸载（44 项）
+npm test        # 零依赖：桩 DOM 跑 apply / 扫描 / 通用设置行 / 卸载（49 项）
 npm run check   # 语法 + 清单（dsh.client、exports、bundle id、挂载行）
 npm install --no-save happy-dom && npm run test:dom
-                # 真 DOM：把侧边栏与「通用」里的那一行都渲染出来，验证选择器命中、
-                # 级联生效、点选项真的切换并落盘（29 项）
+                # 真 DOM：把侧边栏（含「更多」包装层）与「通用」里的那一行都渲染出来，
+                # 验证选择器命中、级联生效、点选项真的切换并落盘（33 项）
 ```
 
 `test:dom` 会加载本机 dsh 自带的侧边栏样式表一起算级联，确认是「覆盖赢了」，而不只是
