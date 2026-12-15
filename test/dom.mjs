@@ -204,7 +204,10 @@ const primitivesStub = {
 	}),
 	Button: (props) => jsxStub.jsx("button", {
 		type: "button",
-		className: props.className,
+		/* The real primitive also carries its own `.button` / `.sm` classes, whose
+		   stylesheet loads after this plugin's; the stub keeps those classes so
+		   the cascade can be asserted below. */
+		className: [props.className, "dshpb-test-button", "dshpb-test-sm"].filter(Boolean).join(" "),
 		"aria-label": props["aria-label"],
 		onClick: props.onClick,
 		children: props.children
@@ -425,6 +428,13 @@ renderTree(moreRegistration.component({
 }), moreHost);
 check("the 更多 section lists the hidden panel", moreHost.querySelectorAll(".dshpb-moreRow").length === 1 && moreHost.textContent.includes("扩展管理"));
 check("the hidden panel keeps its pin action", moreHost.querySelector(".dshpb-morePin") !== null);
+/* The primitives' button stylesheet loads after this plugin's: its `.sm` size
+   (height 28px, padding 0 10px) must not shrink the 14px pin glyph. */
+const primButtonStyle = document.createElement("style");
+primButtonStyle.textContent = ".dshpb-test-button{display:inline-flex;height:28px;padding:0 14px}.dshpb-test-sm{height:28px;padding:0 10px}";
+document.head.appendChild(primButtonStyle);
+const pinStyle = window.getComputedStyle(moreHost.querySelector(".dshpb-morePin"));
+check("the pin button keeps its 22px box under the shell's button size rules", pinStyle.width === "22px" && pinStyle.height === "22px" && pinStyle.paddingLeft === "0px" && pinStyle.paddingRight === "0px");
 
 // ── overflow: the tail of the line goes to 更多 ───────────────────────────
 Object.defineProperty(nav, "clientWidth", {

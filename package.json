@@ -1,6 +1,6 @@
 {
   "name": "dsh-sidebar-panel-buttons",
-  "version": "0.1.4",
+  "version": "0.1.5",
   "description": "把 dsh Web 侧边栏的全局面板菜单（插件 / 扩展管理 / 定时任务 / IM …）收起为一排横向图标按钮，可在「设置 → 通用」里切回原列表。Collapse the DSH sidebar panel menu into a horizontal row of compact icon buttons, switchable from Settings → General.",
   "type": "module",
   "main": "./lib/index.js",
