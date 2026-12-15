@@ -100,19 +100,28 @@ document.documentElement.hasAttribute("data-dsh-panel-wide")  // 侧边栏是否
 ## 实现
 
 - 目标区域是 `sidebar.panellist`，由 `@deepseek-ai/dsh-client-ui-sidebar` 渲染：一个 `nav`
-  里每个 slot 入口一个 `<button>`（图标格 + 文字格）。新版 shell 还会在末尾追加「更多」
-  （`sidebar.panellist.actions` 的入口）：它同样是一个 panel row，但菜单原语为了定位
-  浮层，会把按钮包进自己的 anchor `<span>`，所以它是 `nav` 的“包装子节点”，不是直接子
-  按钮。该区域的**几何没有 slot 扩展点**（slot 只喂每行的图标），所以插件走样式表 + DOM 打标：
+  里每个 slot 入口一行 `<button>`。行内是图标格、展开时的文字格，以及新 shell 恒定渲染的
+  末尾状态格（行用 `aria-describedby` 指向它，`sidebar.panel.trailing` 的出口）。
+  `nav` 的子节点既可能是按钮本身，也可能被 shell 包一层：面板入口包在 shell 自己的 entry
+  格里（该格同时放这一条的「取消固定」按钮），末尾「更多」（`sidebar.panellist.actions`
+  的入口）则是菜单原语的 anchor `<span>`（原语要测量触发器才能摆浮层）。所以插件按
+  “直接按钮 / 直接子节点里第一个按钮”两种形状找行，包装层打 `data-dsh-panel-row-wrap`。
+  该区域的**几何没有 slot 扩展点**（slot 只喂每行的图标），所以插件走样式表 + DOM 打标：
   1. 注入一张 `<style>`，**每一条规则**都由
      `<html data-dsh-panel-buttons="row" data-dsh-panel-wide>` 把关——切到 `list` 或去掉属性，
      侧边栏立刻恢复原样；
   2. 在 DOM 扫描里给容器与行打自己的 `data-dsh-panel-nav` / `data-dsh-panel-row` /
-     `data-dsh-panel-label` 标签，被包装的「更多」按钮连同包装层一起打
-     `data-dsh-panel-row-wrap`；样式表只认这些标签，**不依赖 shell 的任何 hash 类名**。
+     `data-dsh-panel-label` 标签，被包装的行（面板入口的 entry 格、「更多」的 anchor
+     `span`）连同包装层一起打 `data-dsh-panel-row-wrap`；entry 格里的「取消固定」按钮
+     在紧凑行里被隐藏（它会盖住图标，取消固定仍可在「更多」菜单里做）；
+     样式表只认这些标签，**不依赖 shell 的任何 hash 类名**。
 - 依赖的“契约”只有稳定项：渲染器在每行里输出的 `data-slot="sidebar.panellist"` 锚点，
-  以及行上原有的 `aria-label`（本地化菜单名）。「更多」没有这个锚点，扫描就把它认作
-  “直接子节点里第一个按钮”，并用行内第一个 `span` 当图标格、其余文字格当标签格。
+  以及行上原有的 `aria-label`（本地化菜单名）。图标格取“**包含**该锚点的那个直接子
+  `span`”——不能用 `closest("span")`，锚点外面还套着 shell 的 factory 格（它本身也是
+  `span`），最近的那个 `span` 不是图标格。「更多」没有这个锚点，扫描就把它认作
+  “直接子节点里第一个按钮”，并用行内第一个 `span` 当图标格。除图标格与
+  `aria-describedby` 指到的状态格外，其余 `span` 才当标签格——状态格恒定存在，
+  把它算成标签会让收起态的 rail 一直被判定为“展开”。
   tooltip 就是 `content: attr(aria-label)`，不需要额外 DOM；首/末行的 tooltip 贴边规则
   由扫描按**行序**打 `data-dsh-panel-edge`（`first` / `last`），因为「更多」在包装层里，
   `:first-child` / `:last-child` 已经不能代表行序。
@@ -150,4 +159,5 @@ npm install --no-save happy-dom && npm run test:dom
 - 按钮尺寸（36px）、间距（4px）、tooltip 与设置行样式都在 `lib/client.js` 的 CSS 字符串里，可直接调。
 - 设置项存在浏览器 `localStorage`（键 `dsh-sidebar-panel-buttons:layout`），
   不进宿主 `settings.yaml`：它是纯浏览器布局偏好，与侧边栏折叠状态同类。
-- 需要 dsh `0.2.0-rc.1`（`dsh.compatibility` 已声明）。
+- 需要 dsh `>=0.2.0-rc.1 <0.4.0-0`（`engines.dsh` 与 `dsh.compatibility` 都已声明）：
+  `0.2.1-rc.4` 与 `0.3.0-rc.1` 已实测，`0.2.0-rc.1`～`0.3.x` 均接受，`0.4` 起会拒载。

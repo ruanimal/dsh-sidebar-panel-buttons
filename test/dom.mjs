@@ -120,16 +120,34 @@ globalThis.MutationObserver = window.MutationObserver;
 Object.defineProperty(globalThis, "navigator", { value: window.navigator, configurable: true });
 
 const LABELS = ["插件", "扩展管理", "定时任务", "IM"];
+/*
+ * The current shell's panel list, reproduced node for node:
+ *
+ *   nav
+ *     div.panelEntry                       the shell's entry cell
+ *       button.panelRow                    + its unpin action when wide
+ *         span.panelGlyph
+ *           span[data-slot-factory]        the icon factory's own cell
+ *             div[data-slot=sidebar.panellist]
+ *         span.panelTitle
+ *         span#trailing                  the row's aria-describedby target
+ *       button.panelUnpin
+ *     span.moreAnchor > button.panelRow
+ */
 document.body.innerHTML = `
 <div id="root">
   <div class="hHd-Xa_root">
     <button class="hHd-Xa_newSession"><span>新会话</span></button>
     <nav class="hHd-Xa_panelList" aria-label="全局面板">
-      ${LABELS.map((label) => `
-      <button class="hHd-Xa_panelRow" aria-label="${label}">
-        <span class="hHd-Xa_panelGlyph"><div data-slot="sidebar.panellist" style="display: contents"><svg width="16" height="16"><path d="M0 0"/></svg></div></span>
-        <span class="hHd-Xa_panelTitle hHd-Xa_wide">${label}</span>
-      </button>`).join("")}
+      ${LABELS.map((label, index) => `
+      <div class="hHd-Xa_panelEntry hHd-Xa_panelEntryWide">
+        <button class="hHd-Xa_panelRow" aria-label="${label}" aria-describedby="panel-trailing-${index}">
+          <span class="hHd-Xa_panelGlyph" aria-hidden="true"><span data-slot-factory="sidebar.panel.icon" style="display: contents"><div data-slot="sidebar.panellist" style="display: contents"><svg width="16" height="16"><path d="M0 0"/></svg></div></span></span>
+          <span class="hHd-Xa_panelTitle hHd-Xa_wide">${label}</span>
+          <span id="panel-trailing-${index}" class="hHd-Xa_panelTrailing"></span>
+        </button>
+        <button class="hHd-Xa_panelUnpin" aria-label="从侧边栏取消固定${label}"><svg width="14" height="14"><path d="M0 0"/></svg></button>
+      </div>`).join("")}
       <span class="hHd-Xa_moreAnchor">
         <button class="hHd-Xa_panelRow" aria-label="更多" aria-haspopup="menu" aria-expanded="false">
           <span class="hHd-Xa_panelGlyph" aria-hidden="true"><svg width="16" height="16"><path d="M0 0"/></svg></span>
@@ -245,6 +263,9 @@ check("nav tagged", nav.hasAttribute("data-dsh-panel-nav"));
 check("rows tagged", nav.querySelectorAll("button[data-dsh-panel-row]").length === 5);
 check("label cells tagged", nav.querySelectorAll("button[data-dsh-panel-row] > span[data-dsh-panel-label]").length === 5);
 check("glyph cells left alone", nav.querySelectorAll("span.hHd-Xa_panelGlyph[data-dsh-panel-label]").length === 0);
+check("each entry cell is the row's wrapper", nav.querySelectorAll(":scope > div[data-dsh-panel-row-wrap]").length === LABELS.length);
+check("the trailing status cell is never read as a label", nav.querySelectorAll(".hHd-Xa_panelTrailing[data-dsh-panel-label]").length === 0);
+check("an entry action is never tagged as a row", nav.querySelectorAll("button.hHd-Xa_panelUnpin[data-dsh-panel-row]").length === 0);
 check("the More launcher's menu wrapper is tagged", nav.querySelector(":scope > span[data-dsh-panel-row-wrap]") !== null);
 check("tooltip edges follow row order", nav.querySelector("button[data-dsh-panel-row]").getAttribute("data-dsh-panel-edge") === "first" && [...nav.querySelectorAll("button[data-dsh-panel-row]")].at(-1).getAttribute("data-dsh-panel-edge") === "last");
 check("expanded phase published", document.documentElement.hasAttribute("data-dsh-panel-wide"));
@@ -328,28 +349,39 @@ for (const base of bases) {
 check("every selector matches the real markup it targets", unmatched.length === 0, JSON.stringify(unmatched));
 
 // ── the sidebar cascade lands ─────────────────────────────────────────────
-const firstRow = nav.querySelector(":scope > button");
+const firstRow = nav.querySelector("button[data-dsh-panel-row]");
 const label = firstRow.querySelector("[data-dsh-panel-label]");
+const entryCell = nav.querySelector(":scope > div[data-dsh-panel-row-wrap]");
+const entryAction = entryCell.querySelector("button.hHd-Xa_panelUnpin");
 const moreWrap = nav.querySelector(":scope > span[data-dsh-panel-row-wrap]");
 const moreRow = moreWrap.querySelector("button[data-dsh-panel-row]");
 const moreLabel = moreRow.querySelector("[data-dsh-panel-label]");
 const computedNav = window.getComputedStyle(nav);
 const computedRow = window.getComputedStyle(firstRow);
 const computedLabel = window.getComputedStyle(label);
+const computedEntryCell = window.getComputedStyle(entryCell);
+const computedEntryAction = window.getComputedStyle(entryAction);
 const computedMoreWrap = window.getComputedStyle(moreWrap);
 const computedMoreRow = window.getComputedStyle(moreRow);
 const computedMoreLabel = window.getComputedStyle(moreLabel);
 console.log(`      sidebar nav: flex-direction=${computedNav.flexDirection} flex-wrap=${computedNav.flexWrap} gap=${computedNav.gap}`);
 console.log(`      sidebar row: ${computedRow.width} x ${computedRow.height} justify-content=${computedRow.justifyContent} margin=${computedRow.margin}`);
 console.log(`      sidebar label: display=${computedLabel.display}`);
+console.log(`      sidebar entry cell: ${computedEntryCell.width} x ${computedEntryCell.height}; action: display=${computedEntryAction.display}`);
 console.log(`      more wrapper: ${computedMoreWrap.width} x ${computedMoreWrap.height}; row: ${computedMoreRow.width} x ${computedMoreRow.height}; label: display=${computedMoreLabel.display}`);
 check("the menu lays out as a row", computedNav.flexDirection === "row");
 check("the row wraps instead of overflowing a narrow column", computedNav.flexWrap === "wrap");
 check("each entry is a 36px square", computedRow.width === "36px" && computedRow.height === "36px");
 check("the text label is hidden", computedLabel.display === "none");
+check("the entry cell is one 36px square too", computedEntryCell.width === "36px" && computedEntryCell.height === "36px");
+check("the entry action is hidden in the compact row", computedEntryAction.display === "none");
 check("the More launcher is one 36px square, not a labelled row", computedMoreWrap.width === "36px" && computedMoreWrap.height === "36px" && computedMoreRow.width === "36px" && computedMoreRow.height === "36px");
 check("the More launcher's text label is hidden", computedMoreLabel.display === "none");
-check("the rest of the sidebar is untouched", window.getComputedStyle(document.querySelector(".hHd-Xa_newSession")).display === "flex");
+/* Only meaningful with the shell's own stylesheet loaded: it is the shell that
+   declares that button's layout, and the assertion is that ours does not
+   disturb it. */
+if (shellCss === "") console.log("  skip  the rest of the sidebar is untouched (needs the shell stylesheet)");
+else check("the rest of the sidebar is untouched", window.getComputedStyle(document.querySelector(".hHd-Xa_newSession")).display === "flex");
 check("every sidebar rule is gated on the compact mode", pluginCss.split("html[data-dsh-panel-buttons='row'][data-dsh-panel-wide]").length - 1 >= 10);
 
 console.log(`\n${checks - failures.length} passed, ${failures.length} failed`);
