@@ -122,6 +122,9 @@ document.documentElement.hasAttribute("data-dsh-panel-wide")  // 侧边栏是否
   “直接子节点里第一个按钮”，并用行内第一个 `span` 当图标格。除图标格与
   `aria-describedby` 指到的状态格外，其余 `span` 才当标签格——状态格恒定存在，
   把它算成标签会让收起态的 rail 一直被判定为“展开”。
+  状态格在紧凑行里会被打 `data-dsh-panel-trailing` 并 `display: none`：shell 展开态给它
+  留了 `min-width`，留在 36px 的行里会把图标顶出方块（`justify-content: center` 下
+  内容向左溢出）。
   tooltip 就是 `content: attr(aria-label)`，不需要额外 DOM；首/末行的 tooltip 贴边规则
   由扫描按**行序**打 `data-dsh-panel-edge`（`first` / `last`），因为「更多」在包装层里，
   `:first-child` / `:last-child` 已经不能代表行序。

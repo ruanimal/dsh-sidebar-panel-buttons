@@ -265,6 +265,7 @@ check("label cells tagged", nav.querySelectorAll("button[data-dsh-panel-row] > s
 check("glyph cells left alone", nav.querySelectorAll("span.hHd-Xa_panelGlyph[data-dsh-panel-label]").length === 0);
 check("each entry cell is the row's wrapper", nav.querySelectorAll(":scope > div[data-dsh-panel-row-wrap]").length === LABELS.length);
 check("the trailing status cell is never read as a label", nav.querySelectorAll(".hHd-Xa_panelTrailing[data-dsh-panel-label]").length === 0);
+check("the trailing status cell is tagged as itself", nav.querySelectorAll("button[data-dsh-panel-row] > .hHd-Xa_panelTrailing[data-dsh-panel-trailing]").length === LABELS.length);
 check("an entry action is never tagged as a row", nav.querySelectorAll("button.hHd-Xa_panelUnpin[data-dsh-panel-row]").length === 0);
 check("the More launcher's menu wrapper is tagged", nav.querySelector(":scope > span[data-dsh-panel-row-wrap]") !== null);
 check("tooltip edges follow row order", nav.querySelector("button[data-dsh-panel-row]").getAttribute("data-dsh-panel-edge") === "first" && [...nav.querySelectorAll("button[data-dsh-panel-row]")].at(-1).getAttribute("data-dsh-panel-edge") === "last");
@@ -351,6 +352,7 @@ check("every selector matches the real markup it targets", unmatched.length === 
 // ── the sidebar cascade lands ─────────────────────────────────────────────
 const firstRow = nav.querySelector("button[data-dsh-panel-row]");
 const label = firstRow.querySelector("[data-dsh-panel-label]");
+const trailingStatus = firstRow.querySelector("[data-dsh-panel-trailing]");
 const entryCell = nav.querySelector(":scope > div[data-dsh-panel-row-wrap]");
 const entryAction = entryCell.querySelector("button.hHd-Xa_panelUnpin");
 const moreWrap = nav.querySelector(":scope > span[data-dsh-panel-row-wrap]");
@@ -359,6 +361,7 @@ const moreLabel = moreRow.querySelector("[data-dsh-panel-label]");
 const computedNav = window.getComputedStyle(nav);
 const computedRow = window.getComputedStyle(firstRow);
 const computedLabel = window.getComputedStyle(label);
+const computedTrailing = window.getComputedStyle(trailingStatus);
 const computedEntryCell = window.getComputedStyle(entryCell);
 const computedEntryAction = window.getComputedStyle(entryAction);
 const computedMoreWrap = window.getComputedStyle(moreWrap);
@@ -367,12 +370,14 @@ const computedMoreLabel = window.getComputedStyle(moreLabel);
 console.log(`      sidebar nav: flex-direction=${computedNav.flexDirection} flex-wrap=${computedNav.flexWrap} gap=${computedNav.gap}`);
 console.log(`      sidebar row: ${computedRow.width} x ${computedRow.height} justify-content=${computedRow.justifyContent} margin=${computedRow.margin}`);
 console.log(`      sidebar label: display=${computedLabel.display}`);
+console.log(`      sidebar status cell: display=${computedTrailing.display}`);
 console.log(`      sidebar entry cell: ${computedEntryCell.width} x ${computedEntryCell.height}; action: display=${computedEntryAction.display}`);
 console.log(`      more wrapper: ${computedMoreWrap.width} x ${computedMoreWrap.height}; row: ${computedMoreRow.width} x ${computedMoreRow.height}; label: display=${computedMoreLabel.display}`);
 check("the menu lays out as a row", computedNav.flexDirection === "row");
 check("the row wraps instead of overflowing a narrow column", computedNav.flexWrap === "wrap");
 check("each entry is a 36px square", computedRow.width === "36px" && computedRow.height === "36px");
 check("the text label is hidden", computedLabel.display === "none");
+check("the status cell leaves the row's layout", computedTrailing.display === "none");
 check("the entry cell is one 36px square too", computedEntryCell.width === "36px" && computedEntryCell.height === "36px");
 check("the entry action is hidden in the compact row", computedEntryAction.display === "none");
 check("the More launcher is one 36px square, not a labelled row", computedMoreWrap.width === "36px" && computedMoreWrap.height === "36px" && computedMoreRow.width === "36px" && computedMoreRow.height === "36px");

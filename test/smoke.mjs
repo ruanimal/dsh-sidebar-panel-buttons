@@ -48,6 +48,7 @@ const NAV_ATTR = "data-dsh-panel-nav";
 const ROW_ATTR = "data-dsh-panel-row";
 const WRAP_ATTR = "data-dsh-panel-row-wrap";
 const LABEL_ATTR = "data-dsh-panel-label";
+const TRAILING_ATTR = "data-dsh-panel-trailing";
 const EDGE_ATTR = "data-dsh-panel-edge";
 const STORAGE_KEY = "dsh-sidebar-panel-buttons:layout";
 const CSS_ID = "dsh-sidebar-panel-buttons/sidebar-panel-buttons.css";
@@ -442,6 +443,7 @@ check("every row tagged", rows.every(({ button }) => button.getAttribute(ROW_ATT
 check("the label cell is tagged, not the glyph cell", rows.every(({ title, glyph }) => title.getAttribute(LABEL_ATTR) === "" && glyph.getAttribute(LABEL_ATTR) === null));
 check("each entry's cell is tagged as the row's wrapper", rows.every(({ wrap }) => wrap.getAttribute(WRAP_ATTR) === ""));
 check("the trailing status cell is never read as a label", rows.every(({ trailing }) => trailing.getAttribute(LABEL_ATTR) === null));
+check("the trailing status cell is tagged as itself", rows.every(({ trailing }) => trailing.getAttribute(TRAILING_ATTR) === "" && trailing.getAttribute(LABEL_ATTR) === null));
 check("an entry action is never tagged as the row", rows.every(({ unpin }) => unpin.getAttribute(ROW_ATTR) === null && unpin.getAttribute(EDGE_ATTR) === null));
 check("the More launcher is tagged through its menu wrapper", more.wrap.getAttribute(WRAP_ATTR) === "" && more.button.getAttribute(ROW_ATTR) === "");
 check("the More label is tagged like every other row", more.title.getAttribute(LABEL_ATTR) === "");
@@ -466,6 +468,7 @@ settle();
 check("collapsed phase clears the gate (rail keeps shipped geometry)", html.getAttribute(WIDE_ATTR) === null);
 check("rows stay tagged across the collapse", allRows.every(({ button }) => button.getAttribute(ROW_ATTR) === ""));
 check("the trailing status cell alone never reads as a label", rows.every(({ trailing }) => trailing.getAttribute(LABEL_ATTR) === null));
+check("the trailing status cell stays tagged across the collapse", rows.every(({ trailing }) => trailing.getAttribute(TRAILING_ATTR) === ""));
 
 // ── re-expanding, and a late row (a plugin registering its panel) ─────────
 for (const row of allRows) {
@@ -578,7 +581,7 @@ check("every row rule has a use", orphaned.length === 0, JSON.stringify(orphaned
 for (const { disposer } of effects) if (typeof disposer === "function") disposer();
 check("unload removes the stylesheet", documentStub.querySelector(`style[data-plugin-css="${CSS_ID}"]`) === null);
 check("unload removes the phase gate", html.getAttribute(WIDE_ATTR) === null);
-check("unload removes every tag it wrote", nav.getAttribute(NAV_ATTR) === null && nav.querySelectorAll("[data-dsh-panel-row]").length === 0 && nav.querySelectorAll("[data-dsh-panel-label]").length === 0 && nav.querySelectorAll("[data-dsh-panel-row-wrap]").length === 0);
+check("unload removes every tag it wrote", nav.getAttribute(NAV_ATTR) === null && nav.querySelectorAll("[data-dsh-panel-row]").length === 0 && nav.querySelectorAll("[data-dsh-panel-label]").length === 0 && nav.querySelectorAll("[data-dsh-panel-row-wrap]").length === 0 && nav.querySelectorAll("[data-dsh-panel-trailing]").length === 0);
 check("unload disconnects the observer", observers[0].disconnected === true);
 //#endregion
 
