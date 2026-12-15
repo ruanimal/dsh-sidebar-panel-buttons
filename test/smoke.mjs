@@ -629,7 +629,8 @@ check("one context-menu contribution registered", menuRegistrations.length === 1
 const contribution = menuRegistrations[0];
 const menuActions = contribution.resolve({ id: "extensions", label: "扩展管理" });
 check("the menu offers 收起到更多", menuActions.length === 1 && menuActions[0].id === "collapse" && menuActions[0].label === "收起到更多");
-check("the menu declines the plugins panel", contribution.resolve({ id: "plugins", label: "插件" }).length === 0);
+const pluginsActions = contribution.resolve({ id: "plugins", label: "插件" });
+check("the plugins panel gets a disabled notice instead of a collapse action", pluginsActions.length === 1 && pluginsActions[0].disabled === true && pluginsActions[0].label === "插件入口不能收起");
 const event = {
 	target: rows[1].button,
 	clientX: 12,
@@ -641,8 +642,17 @@ const event = {
 };
 documentStub.emit("contextmenu", event);
 check("right-click on a panel row opens the shared menu", event.prevented === true && openedMenus.length === 1 && openedMenus[0].target.kind === "dsh-sidebar-panel-buttons.row" && openedMenus[0].target.value.id === "extensions");
-documentStub.emit("contextmenu", { target: rows[0].button, preventDefault() {} });
-check("right-click on the plugins row stays native", openedMenus.length === 1);
+const pluginsEvent = {
+	target: rows[0].button,
+	clientX: 5,
+	clientY: 6,
+	prevented: false,
+	preventDefault() {
+		this.prevented = true;
+	}
+};
+documentStub.emit("contextmenu", pluginsEvent);
+check("right-click on the plugins row opens the menu with its notice", pluginsEvent.prevented === true && openedMenus.length === 2 && openedMenus[1].target.value.id === "plugins");
 
 menuActions[0].run();
 settle();
