@@ -212,13 +212,26 @@ class MutationObserverStub {
 	}
 }
 
+const documentListeners = new Map();
 const documentStub = {
 	documentElement: html,
 	head,
 	body,
 	createElement: (tagName) => el(tagName),
 	querySelector: (selector) => html.querySelector(selector),
-	querySelectorAll: (selector) => html.querySelectorAll(selector)
+	querySelectorAll: (selector) => html.querySelectorAll(selector),
+	addEventListener: (type, handler) => {
+		const list = documentListeners.get(type) ?? [];
+		list.push(handler);
+		documentListeners.set(type, list);
+	},
+	removeEventListener: (type, handler) => {
+		const list = documentListeners.get(type) ?? [];
+		documentListeners.set(type, list.filter((entry) => entry !== handler));
+	},
+	emit: (type, event) => {
+		for (const handler of documentListeners.get(type) ?? []) handler(event);
+	}
 };
 
 const windowStub = {
@@ -229,6 +242,12 @@ const windowStub = {
 	},
 	requestAnimationFrame: (callback) => frames.push(callback),
 	setTimeout: (callback) => setTimeout(callback, 0),
+	getComputedStyle: () => ({
+		columnGap: "4px",
+		gap: "4px",
+		paddingLeft: "2px",
+		paddingRight: "2px"
+	}),
 	addEventListener: () => {},
 	removeEventListener: () => {},
 	localStorage: {
@@ -283,7 +302,10 @@ const jsxRuntimeStub = {
 	Fragment: Symbol.for("react.fragment")
 };
 const primitivesStub = {
-	SegmentedControl: function SegmentedControl() {}
+	SegmentedControl: function SegmentedControl() {},
+	MenuItemButton: function MenuItemButton() {},
+	Button: function Button() {},
+	IconPinOutlineRegular: function IconPinOutlineRegular() {}
 };
 function requireStub(specifier) {
 	if (specifier === "react") return reactStub;
@@ -510,31 +532,56 @@ legacyMore.button.removeChild(legacyMore.title);
 settle();
 check("a bare rail clears the phase as before", html.getAttribute(WIDE_ATTR) === null);
 
+// Put the current shell's entries back: the collapse and overflow checks below
+// run against the shape the shell actually renders (entry cells + status cell).
+for (const child of Array.from(nav.children)) nav.removeChild(child);
+for (const row of rows) nav.appendChild(row.wrap);
+nav.appendChild(more.wrap);
+settle();
+
 // ── the Settings section ──────────────────────────────────────────────────
-check("the General row wants the slots and locale seats", injections.length === 1 && injections[0].services.join(",") === "slots,locale");
+const slotsInjection = injections.find((entry) => entry.services.join(",") === "slots,locale");
+const menusInjection = injections.find((entry) => entry.services.join(",") === "contextMenus");
+check("the General row wants the slots and locale seats", slotsInjection !== undefined);
+check("the collapse menu wants the contextMenus seat", menusInjection !== undefined);
+/** The four panel entries the shell's slot service reports for this fixture. */
+const panelEntriesStub = LABELS.map((label, index) => ({
+	options: {
+		id: ["plugins", "extensions", "schedules", "im"][index],
+		order: index,
+		label
+	}
+}));
 const childCtx = {
 	effect: ctx.effect,
 	locale: {
 		register: (namespace, dictionary) => {
 			dictionaries.set(namespace, dictionary);
 			return () => dictionaries.delete(namespace);
-		}
+		},
+		bind: (namespace) => (key) => dictionaries.get(namespace).zh[key] ?? key
 	},
 	slots: {
-		inject: (key, callback) => slotInjections.push({ key, callback }),
+		inject: (key, callback) => {
+			slotInjections.push({ key, callback });
+			return () => {};
+		},
 		register: (options, component) => {
 			registrations.push({ options, component });
 			return () => {};
-		}
+		},
+		entriesOfSlot: (name) => name === "sidebar.panellist" ? panelEntriesStub : []
 	}
 };
-injections[0].callback(childCtx);
+slotsInjection.callback(childCtx);
 check("dictionaries registered for zh and en", dictionaries.get("sidebar-panel-buttons")?.zh && dictionaries.get("sidebar-panel-buttons")?.en);
-check("the row is injected into the shell's General list", slotInjections.length === 1 && slotInjections[0].key === "settings.general.item");
-slotInjections[0].callback();
-check("exactly one settings row registered", registrations.length === 1);
-const options = registrations[0].options;
-const component = registrations[0].component;
+const settingsInject = slotInjections.find((entry) => entry.key === "settings.general.item");
+check("the row is injected into the shell's General list", settingsInject !== undefined);
+settingsInject.callback();
+const settingsRegistrations = registrations.filter((entry) => entry.options.name === "settings.general.item");
+check("exactly one settings row registered", settingsRegistrations.length === 1);
+const options = settingsRegistrations[0].options;
+const component = settingsRegistrations[0].component;
 const t = (key) => dictionaries.get(options.locale).zh[key];
 check("the row owns a locale seat and a stable id", options.locale === "sidebar-panel-buttons" && options.name === "settings.general.item" && options.id === "dsh-sidebar-panel-buttons");
 check("the row is ordered into the General list", typeof options.order === "number");
@@ -558,20 +605,107 @@ tree.props.children[1].props.onChange("row");
 check("choosing the button row flips back", html.getAttribute(MODE_ATTR) === "row" && localStorageData.get(STORAGE_KEY) === "row");
 check("without a locale seat the row reads the document language", component({}).props.children[0].props.children[0].props.children === "侧边栏面板菜单");
 
+// ── collapse: rows carry entry ids and right-click opens the shared menu ──
+settle();
+check("panel rows carry their entry id", rows.every(({ button }, index) => button.getAttribute("data-dsh-panel-id") === ["plugins", "extensions", "schedules", "im"][index]));
+check("the More launcher carries no entry id", more.button.getAttribute("data-dsh-panel-id") === null);
+
+const menuRegistrations = [];
+const openedMenus = [];
+const menusChildCtx = {
+	effect: ctx.effect,
+	contextMenus: {
+		register: (contribution) => {
+			menuRegistrations.push(contribution);
+			return () => {};
+		},
+		open: (target, point) => {
+			openedMenus.push({ target, point });
+		}
+	}
+};
+menusInjection.callback(menusChildCtx);
+check("one context-menu contribution registered", menuRegistrations.length === 1 && menuRegistrations[0].target === "dsh-sidebar-panel-buttons.row");
+const contribution = menuRegistrations[0];
+const menuActions = contribution.resolve({ id: "extensions", label: "扩展管理" });
+check("the menu offers 收起到更多", menuActions.length === 1 && menuActions[0].id === "collapse" && menuActions[0].label === "收起到更多");
+check("the menu declines the plugins panel", contribution.resolve({ id: "plugins", label: "插件" }).length === 0);
+const event = {
+	target: rows[1].button,
+	clientX: 12,
+	clientY: 34,
+	prevented: false,
+	preventDefault() {
+		this.prevented = true;
+	}
+};
+documentStub.emit("contextmenu", event);
+check("right-click on a panel row opens the shared menu", event.prevented === true && openedMenus.length === 1 && openedMenus[0].target.kind === "dsh-sidebar-panel-buttons.row" && openedMenus[0].target.value.id === "extensions");
+documentStub.emit("contextmenu", { target: rows[0].button, preventDefault() {} });
+check("right-click on the plugins row stays native", openedMenus.length === 1);
+
+menuActions[0].run();
+settle();
+check("collapsing hides the row and its entry cell", rows[1].button.hasAttribute("data-dsh-panel-hidden") && rows[1].wrap.hasAttribute("data-dsh-panel-hidden"));
+check("the collapse is persisted", localStorageData.get("dsh-sidebar-panel-buttons:collapsed") === '["extensions"]');
+const actionsInject = slotInjections.find((entry) => entry.key === "sidebar.panellist.actions");
+check("the 更多 section is injected while something is hidden", actionsInject !== undefined);
+actionsInject.callback();
+const moreRegistrations = registrations.filter((entry) => entry.options.name === "sidebar.panellist.actions");
+check("the 更多 section registers once", moreRegistrations.length === 1 && moreRegistrations[0].options.locale === "sidebar-panel-buttons");
+const moreComponent = moreRegistrations[0].component;
+const openedPanels = [];
+let dismissed = 0;
+const moreTree = moreComponent({
+	t,
+	entries: [
+		{ id: "plugins", label: "插件", active: false },
+		{ id: "extensions", label: "扩展管理", active: false },
+		{ id: "schedules", label: "定时任务", active: false },
+		{ id: "im", label: "IM", active: true }
+	],
+	onOpen: (id) => openedPanels.push(id),
+	onDismiss: () => {
+		dismissed += 1;
+	},
+	renderFactorySlot: () => null
+});
+const sectionChildren = moreTree.props.children;
+const sectionRows = sectionChildren.slice(1);
+check("the section titles itself 已收起 and lists only the hidden panel", sectionChildren[0].props.children === "已收起" && sectionRows.length === 1 && sectionRows[0].props.children[0].props.children.props.children === "扩展管理");
+const sectionItem = sectionRows[0].props.children[0];
+sectionItem.props.onSelect();
+check("choosing a hidden panel opens it", openedPanels.join(",") === "extensions" && dismissed === 1);
+const pinButton = sectionRows[0].props.children[1].props.children;
+check("a collapsed panel keeps its pin action", pinButton.type === primitivesStub.Button && pinButton.props["aria-label"] === "固定到按钮行");
+pinButton.props.onClick();
+settle();
+check("pinning puts the panel back into the row", rows[1].button.hasAttribute("data-dsh-panel-hidden") === false && localStorageData.get("dsh-sidebar-panel-buttons:collapsed") === "[]");
+
+// ── overflow: rows beyond the line go to 更多 ─────────────────────────────
+nav.clientWidth = 160;
+settle();
+check("a full line sends the tail row to 更多", rows[3].button.hasAttribute("data-dsh-panel-hidden") && rows[0].button.hasAttribute("data-dsh-panel-hidden") === false);
+nav.clientWidth = 264;
+settle();
+check("widening the sidebar restores the overflown row", rows[3].button.hasAttribute("data-dsh-panel-hidden") === false);
+
 // ── stylesheet and component agree on the class vocabulary ────────────────
 /** Every `dshpb-` class name a rule in the stylesheet declares. */
 const declared = new Set([...documentStub.querySelector(`style[data-plugin-css="${CSS_ID}"]`).textContent.matchAll(/\.(dshpb-[A-Za-z-]+)/g)].map((match) => match[1]));
 /** Every class name the rendered row tree uses. */
 function collectClasses(node, found = new Set()) {
 	if (node === null || typeof node !== "object") return found;
-	if (["div", "h2", "p"].includes(node.type)) {
-		for (const value of String(node.props.className ?? "").split(/\s+/)) if (value !== "") found.add(value);
-	}
+	if (typeof node.props?.className === "string") for (const value of node.props.className.split(/\s+/)) if (value !== "") found.add(value);
 	const children = node.props?.children;
 	if (Array.isArray(children)) for (const child of children) collectClasses(child, found);
+	else if (children !== null && typeof children === "object") collectClasses(children, found);
+	const icon = node.props?.icon;
+	if (icon !== null && typeof icon === "object") collectClasses(icon, found);
 	return found;
 }
 const used = collectClasses(component({ t }));
+collectClasses(moreTree, used);
 const unstyled = [...used].filter((name) => !declared.has(name));
 const orphaned = [...declared].filter((name) => !used.has(name));
 check("every class the row renders has a rule", unstyled.length === 0, JSON.stringify(unstyled));

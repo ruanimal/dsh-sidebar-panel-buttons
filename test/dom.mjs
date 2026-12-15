@@ -113,6 +113,14 @@ window.requestAnimationFrame = (callback) => frames.push(callback);
 const flush = () => {
 	while (frames.length > 0) frames.shift()();
 };
+/** Let a DOM mutation reach the plugin's observer, then run its queued scan. */
+const rescan = async () => {
+	const probe = document.createElement("i");
+	document.body.appendChild(probe);
+	probe.remove();
+	await new Promise((resolve) => setTimeout(resolve, 0));
+	flush();
+};
 
 globalThis.window = window;
 globalThis.document = document;
@@ -187,7 +195,21 @@ const primitivesStub = {
 			onClick: () => props.onChange(option.value),
 			children: option.label
 		}))
-	})
+	}),
+	MenuItemButton: (props) => jsxStub.jsx("button", {
+		type: "button",
+		role: "menuitem",
+		onClick: props.onSelect,
+		children: [props.icon, props.children]
+	}),
+	Button: (props) => jsxStub.jsx("button", {
+		type: "button",
+		className: props.className,
+		"aria-label": props["aria-label"],
+		onClick: props.onClick,
+		children: props.children
+	}),
+	IconPinOutlineRegular: () => jsxStub.jsx("svg", { "aria-hidden": "true" })
 };
 const requireStub = (specifier) => {
 	if (specifier === "react") return reactStub;
@@ -273,8 +295,19 @@ check("expanded phase published", document.documentElement.hasAttribute("data-ds
 check("layout published", document.documentElement.getAttribute("data-dsh-panel-buttons") === "row");
 
 // ── the Settings section, mounted through the slot the shell declares ─────
-check("one dependency injection was requested", injections.length === 1 && injections[0].services.join(",") === "slots,locale");
-injections[0].callback({
+const slotsInjection = injections.find((entry) => entry.services.join(",") === "slots,locale");
+const menusInjection = injections.find((entry) => entry.services.join(",") === "contextMenus");
+check("the plugin asks for the slots and locale seats", slotsInjection !== undefined);
+check("the plugin asks for the contextMenus seat", menusInjection !== undefined);
+/** The four panel entries the shell's slot service reports for this fixture. */
+const panelEntries = LABELS.map((label, index) => ({
+	options: {
+		id: ["plugins", "extensions", "schedules", "im"][index],
+		order: index,
+		label
+	}
+}));
+slotsInjection.callback({
 	effect: (callback, name) => {
 		const disposer = callback();
 		effects.push({ name, disposer });
@@ -284,24 +317,31 @@ injections[0].callback({
 		register: (namespace, dictionary) => {
 			dictionaries.set(namespace, dictionary);
 			return () => dictionaries.delete(namespace);
-		}
+		},
+		bind: (namespace) => (key) => dictionaries.get(namespace).zh[key] ?? key
 	},
 	slots: {
-		inject: (key, callback) => slotInjections.push({ key, callback }),
+		inject: (key, callback) => {
+			slotInjections.push({ key, callback });
+			return () => {};
+		},
 		register: (options, component) => {
 			registrations.push({ options, component });
 			return () => {};
-		}
+		},
+		entriesOfSlot: (name) => name === "sidebar.panellist" ? panelEntries : []
 	}
 });
-check("row registered into the shell's General list", slotInjections.length === 1 && slotInjections[0].key === "settings.general.item");
-slotInjections[0].callback();
-check("one row component registered", registrations.length === 1);
-const rowOptions = registrations[0].options;
+const settingsInject = slotInjections.find((entry) => entry.key === "settings.general.item");
+check("row registered into the shell's General list", settingsInject !== undefined);
+settingsInject.callback();
+const settingsRegistrations = registrations.filter((entry) => entry.options.name === "settings.general.item");
+check("one row component registered", settingsRegistrations.length === 1);
+const rowOptions = settingsRegistrations[0].options;
 // The shell's own host markup: a section wrapper holding the list slot's anchor,
 // which is `display: contents`, so the entry's root becomes the row itself.
 const slotHost = document.querySelector('[data-slot="settings.general.item"]');
-const row = renderTree(registrations[0].component({ t: (key) => dictionaries.get(rowOptions.locale).zh[key] }), slotHost);
+const row = renderTree(settingsRegistrations[0].component({ t: (key) => dictionaries.get(rowOptions.locale).zh[key] }), slotHost);
 const rowText = slotHost.querySelector(".dshpb-rowText");
 const rowComputed = window.getComputedStyle(row);
 const control = slotHost.querySelector('[role="tablist"]');
@@ -327,6 +367,79 @@ const buttonTab = [...control.querySelectorAll('[role="tab"]')].find((tab) => ta
 buttonTab.click();
 check("choosing 按钮行 flips back", document.documentElement.getAttribute("data-dsh-panel-buttons") === "row");
 
+// ── collapse: right-click opens the shared menu; 更多 lists hidden panels ─
+await rescan();
+const panelButtons = () => [...nav.querySelectorAll("button[data-dsh-panel-row]")];
+check("panel rows carry their entry id", panelButtons().slice(0, LABELS.length).every((button, index) => button.getAttribute("data-dsh-panel-id") === ["plugins", "extensions", "schedules", "im"][index]));
+
+const menuRegistrations = [];
+const openedMenus = [];
+menusInjection.callback({
+	effect: (callback, name) => {
+		const disposer = callback();
+		effects.push({ name, disposer });
+		return disposer;
+	},
+	contextMenus: {
+		register: (contribution) => {
+			menuRegistrations.push(contribution);
+			return () => {};
+		},
+		open: (target, point) => {
+			openedMenus.push({ target, point });
+		}
+	}
+});
+check("the context menu contributes to its own row target kind", menuRegistrations.length === 1 && menuRegistrations[0].target === "dsh-sidebar-panel-buttons.row");
+const rowEvent = new window.Event("contextmenu", {
+	bubbles: true,
+	cancelable: true
+});
+panelButtons()[1].dispatchEvent(rowEvent);
+check("right-clicking a panel row opens the shared menu", rowEvent.defaultPrevented === true && openedMenus.length === 1 && openedMenus[0].target.value.id === "extensions");
+const actions = menuRegistrations[0].resolve({
+	id: "extensions",
+	label: "扩展管理"
+});
+check("the menu offers 收起到更多", actions.length === 1 && actions[0].label === "收起到更多");
+actions[0].run();
+await rescan();
+check("the collapsed row leaves the compact row", window.getComputedStyle(panelButtons()[1].closest("[data-dsh-panel-row-wrap]")).display === "none");
+const actionsInject = slotInjections.find((entry) => entry.key === "sidebar.panellist.actions");
+check("the 更多 section is injected while something is hidden", actionsInject !== undefined);
+actionsInject.callback();
+const moreRegistration = registrations.find((entry) => entry.options.name === "sidebar.panellist.actions");
+check("the 更多 section registers one row component", moreRegistration !== undefined);
+const moreHost = document.createElement("div");
+document.body.appendChild(moreHost);
+renderTree(moreRegistration.component({
+	t: (key) => dictionaries.get(moreRegistration.options.locale).zh[key],
+	entries: panelEntries.map((entry) => ({
+		id: entry.options.id,
+		label: entry.options.label,
+		active: false
+	})),
+	onOpen: () => {},
+	onDismiss: () => {},
+	renderFactorySlot: () => null
+}), moreHost);
+check("the 更多 section lists the hidden panel", moreHost.querySelectorAll(".dshpb-moreRow").length === 1 && moreHost.textContent.includes("扩展管理"));
+check("the hidden panel keeps its pin action", moreHost.querySelector(".dshpb-morePin") !== null);
+
+// ── overflow: the tail of the line goes to 更多 ───────────────────────────
+Object.defineProperty(nav, "clientWidth", {
+	value: 120,
+	configurable: true
+});
+await rescan();
+check("a full line sends the tail row to 更多", panelButtons()[3].hasAttribute("data-dsh-panel-hidden") && panelButtons()[0].hasAttribute("data-dsh-panel-hidden") === false);
+Object.defineProperty(nav, "clientWidth", {
+	value: 264,
+	configurable: true
+});
+await rescan();
+check("widening the sidebar restores the overflown row", panelButtons()[3].hasAttribute("data-dsh-panel-hidden") === false);
+
 // ── every stylesheet selector matches the real markup of its region ───────
 /** Drop the pseudo-class / pseudo-element tail of a compound selector. */
 function baseSelector(selector) {
@@ -343,11 +456,22 @@ const rules = [...pluginCss.replace(/\/\*[\s\S]*?\*\//g, "").matchAll(/(?:^|\})(
 const bases = new Set();
 for (const rule of rules) for (const part of rule.split(",")) bases.add(baseSelector(part));
 const unmatched = [];
+const legacyOnly = [];
 for (const base of bases) {
 	if (base === "") continue;
-	if (document.querySelectorAll(base).length === 0) unmatched.push(base);
+	if (document.querySelectorAll(base).length > 0) continue;
+	/* The bare-button hidden rule targets the pre-0.3 shape: a row button that
+	   is a direct child of the nav. This fixture renders the current wrapped
+	   shape; the smoke test covers the bare one, so here the rule only has to
+	   be declared. */
+	if (/ nav\[data-dsh-panel-nav\] > button\[data-dsh-panel-row\]\[data-dsh-panel-hidden\]$/.test(base)) {
+		legacyOnly.push(base);
+		continue;
+	}
+	unmatched.push(base);
 }
 check("every selector matches the real markup it targets", unmatched.length === 0, JSON.stringify(unmatched));
+check("the bare-row shape keeps its hidden rule", legacyOnly.length === 1);
 
 // ── the sidebar cascade lands ─────────────────────────────────────────────
 const firstRow = nav.querySelector("button[data-dsh-panel-row]");

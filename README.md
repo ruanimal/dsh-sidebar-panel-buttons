@@ -35,6 +35,19 @@
 在**设置 → 通用**里选择「按钮行 / 列表」即可切换；选择记在浏览器 `localStorage`，
 刷新后保持。默认是按钮行。
 
+## 收起与「更多」
+
+- **溢出**：按钮行保持单行。按 `nav` 的实际宽度算一行能放几格（36px 按钮 + 4px 间距，
+  「更多」占一格）；放不下的、排在后面的面板自动藏起来，列进「更多」菜单的
+  **已收起** 分区。窗口/侧边栏变宽时它们自动回到按钮行，不用刷新。
+- **右键**：在任意面板按钮上右击，弹出 shell 原生样式（`ctx.contextMenus`）的菜单，
+  选「收起到更多」即可把该面板移入「更多」。选择存浏览器
+  `localStorage`（键 `dsh-sidebar-panel-buttons:collapsed`），刷新后保持。
+- **固定**：「更多」→「已收起」里，手动收起的面板右侧有图钉按钮，点一下放回按钮行。
+- 「插件」入口（`plugins`）不提供收起——shell 本身也不允许取消固定它。
+- 收起只在紧凑行（「按钮行」模式且侧边栏展开）生效；切回「列表」或侧边栏收起的
+  rail 时，所有面板照 shell 原样显示。
+
 ## 安装
 
 ### 方式 1：CLI（推荐，包/锁文件保持一致）
@@ -131,6 +144,21 @@ document.documentElement.hasAttribute("data-dsh-panel-wide")  // 侧边栏是否
 - `data-dsh-panel-wide` 只在“有文字标签”的展开阶段出现，所以窄条 rail 完全走 shell 原样式。
 - 扫描在稳态是 O(行数)：定位到的 `nav` 会缓存，只有离开文档才重新定位；
   `MutationObserver` 负责「插件后注册面板」「侧边栏展开/收起」这些变化。
+- **收起**是插件自己的状态，存的是 `sidebar.panellist` 条目的 id：扫描时按行的
+  `aria-label` 与 `slots.entriesOfSlot("sidebar.panellist")` 的顺序对齐。它不改 shell
+  的固定状态（那份状态只在内存里，由 shell 自己管）。
+- 溢出容量按 `nav.clientWidth` 和计算样式里的 gap / 横向内边距算：
+  `floor((宽 - 横向内边距 + gap) / (36 + gap))`；有「更多」按钮时给它留一格。导航宽度
+  量不到（隐藏或未布局）时不收，退化为换行。
+- 隐藏的行在行按钮和它的 entry 格上打 `data-dsh-panel-hidden`，样式表在紧凑行模式下
+  `display: none`；tooltip 的 `first` / `last` 贴边只按仍然显示的行重算。
+- 「更多」菜单里的 **已收起** 分区通过 shell 的 `sidebar.panellist.actions` list slot
+  注册，而且只在有隐藏项期间注册、没了就注销——所以它不改变「更多」按钮是否存在。
+  行用 shell 的 `MenuItemButton`，点击走 ownerProps 的 `onOpen` / `onDismiss`；图钉
+  按钮从收起集合里删掉该 id（固定回按钮行）。
+- 右键菜单走 `ctx.contextMenus`（`inject` 可用时才装，没有该服务的组合里只是没有右键
+  菜单）：`contextmenu` 事件委托到 `button[data-dsh-panel-row]`，用自定义 target kind
+  `dsh-sidebar-panel-buttons.row` 打开；`resolve` 返回「收起到更多」。
 - 选项注册进 **shell 自带的「通用」列表** `settings.general.item`（`kind: list`，`order: 12`，
   排在「字号」11 与「链接打开方式」14 之间），所以插件**不占设置导航的一页**，也不再需要
   自己的标题/说明；行就是列表的一项，控件用 shell 自己的 `SegmentedControl`。
@@ -143,11 +171,11 @@ document.documentElement.hasAttribute("data-dsh-panel-wide")  // 侧边栏是否
 ## 测试
 
 ```sh
-npm test        # 零依赖：桩 DOM 跑 apply / 扫描 / 通用设置行 / 卸载（49 项）
+npm test        # 零依赖：桩 DOM 跑 apply / 扫描 / 收起与溢出 / 右键菜单 / 通用设置行 / 卸载（77 项）
 npm run check   # 语法 + 清单（dsh.client、exports、bundle id、挂载行）
 npm install --no-save happy-dom && npm run test:dom
-                # 真 DOM：把侧边栏（含「更多」包装层）与「通用」里的那一行都渲染出来，
-                # 验证选择器命中、级联生效、点选项真的切换并落盘（33 项）
+                # 真 DOM：把侧边栏（含「更多」包装层、「已收起」分区）与「通用」里的
+                # 那一行都渲染出来，验证选择器命中、级联生效、收起/溢出真的隐藏并落盘（52 项）
 ```
 
 `test:dom` 会加载本机 dsh 自带的侧边栏样式表一起算级联，确认是「覆盖赢了」，而不只是
@@ -160,7 +188,8 @@ npm install --no-save happy-dom && npm run test:dom
   侧边栏回落到原生外观，不会报错或崩页。
 - 只改这一处区域，不动工作区列表与窄条 rail；设置里只加一行，不新增页面、不改导航。
 - 按钮尺寸（36px）、间距（4px）、tooltip 与设置行样式都在 `lib/client.js` 的 CSS 字符串里，可直接调。
-- 设置项存在浏览器 `localStorage`（键 `dsh-sidebar-panel-buttons:layout`），
-  不进宿主 `settings.yaml`：它是纯浏览器布局偏好，与侧边栏折叠状态同类。
+- 布局选项和收起集合都存在浏览器 `localStorage`（键
+  `dsh-sidebar-panel-buttons:layout` / `dsh-sidebar-panel-buttons:collapsed`），
+  不进宿主 `settings.yaml`：它们是纯浏览器布局偏好，与侧边栏折叠状态同类。
 - 需要 dsh `>=0.2.0-rc.1 <0.4.0-0`（`engines.dsh` 与 `dsh.compatibility` 都已声明）：
   `0.2.1-rc.4` 与 `0.3.0-rc.1` 已实测，`0.2.0-rc.1`～`0.3.x` 均接受，`0.4` 起会拒载。
